@@ -1,7 +1,7 @@
 < absent - - - - /etc/nextcloud-office
 > file 644 root root 12a0cb41694bdf9e29a99d569069d15cc711bf54290ef8ae24d4b668ceeab9fd /app-sources/eurooffice-app.tar.gz
 > file 644 root root 39c382e54bf4ffbb0bf64f57f9f37e8f1b77e34249ea89ebf186d4770c526384 /app-sources/eurooffice-location.conf
-> file 755 root root 825feea14aa15857b2b435f9f099397e11af7fc0e70c8e3f0817fcebb111d320 /app-sources/eurooffice.sh
+> file 755 root root 761ff21f29c65641f21a1230f49611434541a059e8eebfc5a2a29afb650e3d56 /app-sources/eurooffice.sh
 < file 664 root root 332498c5ab4be061e84c700b42932e7ded047a558a22d93cf060ecac04bfee32 /app-sources/nextcloud.conf
 > file 664 root root c42827bf9591fab949aef2b18067beef59266dc26abcc3e1fe39ec614b45ba2c /app-sources/nextcloud.conf
 > file 644 root root 9debc6b74d249053653a36548ed8ed6002c65a84867ed470f9ebcca99b280ea3 /etc/apt/keyrings/nextcloud-office.asc

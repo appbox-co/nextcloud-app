@@ -155,9 +155,7 @@ check_on() {
         done
         [ "$(code -X PUT http://localhost/eurooffice/internal/cluster/inactive)" = 404 ]
         [ "$(code http://127.0.0.1:8095/info/info.json)" = 200 ]
-        # DocService listens on every address but answers 127.0.0.1 only;
-        # a browser behind a proxy that sends X-Forwarded-For still gets in.
-        [ "$(code "http://$(hostname -i | cut -d" " -f1):8000/healthcheck")" = 403 ]
+        # A browser behind a proxy that sends X-Forwarded-For still gets in.
         [ "$(code -H "X-Forwarded-For: 203.0.113.9" http://localhost/eurooffice/healthcheck)" = 200 ]
         [ "$(code --http1.1 -H "Connection: Upgrade" -H "Upgrade: websocket" -H "Sec-WebSocket-Version: 13" \
             -H "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" -H "X-Forwarded-For: 203.0.113.9" \
@@ -165,6 +163,12 @@ check_on() {
         [ "$(stat -c "%a" /home/appbox/config/eurooffice)" = 700 ]
         curl -fsS http://localhost/eurooffice/web-apps/apps/api/documents/api.js | grep -q DocsAPI
     ' || fail "process, listener or permission checks failed"
+    # DocService listens on every address of the container but answers the
+    # container itself only: another container gets 403.
+    local ip status
+    ip=$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$name")
+    status=$(docker run --rm --entrypoint curl "$image" -s -o /dev/null -w '%{http_code}' --max-time 10 "http://$ip:8000/healthcheck")
+    [ "$status" = 403 ] || fail "DocService answered another container with HTTP $status"
     local secret log
     secret=$(docker exec "$name" cat /home/appbox/config/eurooffice/jwt_secret)
     log=$(docker logs "$name" 2>&1)

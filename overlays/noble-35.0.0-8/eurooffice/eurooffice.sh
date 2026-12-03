@@ -125,10 +125,15 @@ configure_document_server() {
     # The converter starts (CPUs x maxprocesscount) workers, rounded up, and
     # sees every CPU of the host (about 170 MB each). Two are plenty for one
     # Nextcloud: 1.5 / CPUs rounds up to 2 on any host.
-    local cpus
+    local cpus own_ip
     cpus=$(grep -c '^processor' /proc/cpuinfo)
     [ "$cpus" -ge 1 ] 2>/dev/null || cpus=1
+    # The container's own address, where $HOSTNAME resolves (Docker's hosts
+    # entry). It changes when the container is recreated, and boot writes it
+    # again then.
+    own_ip=$(getent hosts "$HOSTNAME" | awk '{print $1; exit}')
     EO_JWT=$jwt EO_DB_PASS=$db_pass EO_LINK=$link EO_DB_NAME=$db_name EO_DB_USER=$db_user EO_CPUS=$cpus \
+    EO_OWN_IP=$own_ip EO_HOST=$HOSTNAME \
     php -r '
         $file = $argv[1];
         $c = json_decode(file_get_contents($file), true);
@@ -148,13 +153,18 @@ configure_document_server() {
         $c["services"]["CoAuthoring"]["token"]["inbox"]["header"] = "AuthorizationJwt";
         $c["services"]["CoAuthoring"]["token"]["outbox"]["header"] = "AuthorizationJwt";
         // DocService listens on every address of the container and cannot
-        // be bound to one. Allow 127.0.0.1 only, which is where the Document
-        // Server nginx and Nextcloud call from. The filter reads
+        // be bound to one. Allow the container itself only: 127.0.0.1, where
+        // the Document Server nginx and Nextcloud call from, and its own
+        // address and name, which the filter also checks for the files it
+        // downloads from Nextcloud (StorageUrl). The filter reads
         // X-Forwarded-For, so another container on the same Cylo network
         // could still get past it by sending that header itself.
+        $own = [["address" => "127.0.0.1", "allowed" => true], ["address" => "::1", "allowed" => true]];
+        foreach (["EO_OWN_IP", "EO_HOST"] as $k) {
+            if (getenv($k) !== false && getenv($k) !== "") { $own[] = ["address" => getenv($k), "allowed" => true]; }
+        }
         $c["services"]["CoAuthoring"]["ipfilter"] = [
-            "rules" => [["address" => "127.0.0.1", "allowed" => true], ["address" => "::1", "allowed" => true],
-                        ["address" => "*", "allowed" => false]],
+            "rules" => array_merge($own, [["address" => "*", "allowed" => false]]),
             "useforrequest" => true,
             "errorcode" => 403,
         ];
