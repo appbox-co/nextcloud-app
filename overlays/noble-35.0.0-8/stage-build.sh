@@ -5,15 +5,13 @@
 # --no-cache for linux/amd64, run the checked-in release gate, and (release
 # mode only) push.
 #
-# Usage: ./stage-build.sh release
-#            Build repo.cylo.net/nextcloud:35.0.0-8, run the gate, and push only
-#            if the gate passes.
-#        ./stage-build.sh rc
+# Usage: ./stage-build.sh rc
 #            Build repo.cylo.net/nextcloud:35.0.0-8-rc2 for the staging test,
 #            run the gate, and push only if the gate passes.
 #        ./stage-build.sh promote <sha256:digest>
 #            After the staging test: tag the candidate's gated digest as
-#            repo.cylo.net/nextcloud:35.0.0-8 without rebuilding
+#            repo.cylo.net/nextcloud:35.0.0-8 without rebuilding. This is the
+#            only way 35.0.0-8 is made, so it is what staging tested
 #            (release/promote.sh). The catalogue pins that digest; the -rcN
 #            tag itself is never in the catalogue.
 #        ./stage-build.sh trial
@@ -53,8 +51,8 @@ fail() {
 
 mode=${1:-}
 case "$mode" in
-    release|rc)
-        [ "$#" -eq 1 ] || fail "usage: $0 $mode"
+    rc)
+        [ "$#" -eq 1 ] || fail "usage: $0 rc"
         ;;
     promote)
         [ "$#" -eq 2 ] || fail "usage: $0 promote <sha256:digest>"
@@ -65,7 +63,7 @@ case "$mode" in
     trial)
         [ "$#" -eq 1 ] || fail "usage: $0 trial"
         ;;
-    *) fail "usage: $0 release | $0 rc | $0 promote <sha256:digest> | $0 trial" ;;
+    *) fail "usage: $0 rc | $0 promote <sha256:digest> | $0 trial" ;;
 esac
 case "$image_tag" in ''|*[!A-Za-z0-9._-]*) fail "bad tag" ;; esac
 
@@ -130,7 +128,7 @@ elif [ "$mode" = trial ]; then
     build_ref=$trial_ref
     remote_job="cd context && docker build --builder default --progress=plain --platform linux/amd64 --no-cache -t '$build_ref' . && './$gate' '$build_ref'"
 else
-    if [ "$mode" = rc ]; then build_ref=$rc_ref; else build_ref=$release_ref; fi
+    build_ref=$rc_ref
     remote_job="cd context && docker build --builder default --progress=plain --platform linux/amd64 --no-cache -t '$build_ref' . && './$gate' '$build_ref' && docker push '$build_ref' && docker image inspect --format '{{json .RepoDigests}}' '$build_ref'"
 fi
 

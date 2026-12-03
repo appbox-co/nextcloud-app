@@ -147,8 +147,11 @@ configure_document_server() {
         $c["services"]["CoAuthoring"]["token"]["enable"]["request"]["outbox"] = true;
         $c["services"]["CoAuthoring"]["token"]["inbox"]["header"] = "AuthorizationJwt";
         $c["services"]["CoAuthoring"]["token"]["outbox"]["header"] = "AuthorizationJwt";
-        // Only the Document Server nginx and Nextcloud, both on 127.0.0.1,
-        // may call DocService: it listens on every address of the container.
+        // DocService listens on every address of the container and cannot
+        // be bound to one. Allow 127.0.0.1 only, which is where the Document
+        // Server nginx and Nextcloud call from. The filter reads
+        // X-Forwarded-For, so another container on the same Cylo network
+        // could still get past it by sending that header itself.
         $c["services"]["CoAuthoring"]["ipfilter"] = [
             "rules" => [["address" => "127.0.0.1", "allowed" => true], ["address" => "::1", "allowed" => true],
                         ["address" => "*", "allowed" => false]],
@@ -207,11 +210,14 @@ disable_connector() {
 # Tells Nextcloud's admin why Euro-Office is off. Only on the change into
 # that state, so a restart does not repeat it.
 notify_memory() {
-    local admin=${ADMIN_USER:-admin} gb has
+    local admin=${ADMIN_USER:-admin} gb message
     gb=$(memory_gb)
-    if [ "$gb" = unknown ]; then has="Appbox could not read this Nextcloud's memory limit"; else has="This Nextcloud has $gb GB of memory"; fi
-    occ notification:generate "$admin" "Euro-Office is turned off" \
-        -l "$has and Euro-Office needs at least 8 GB. Add boost slots to Nextcloud in your Appbox dashboard. Euro-Office turns on within a minute after you add them." \
+    if [ "$gb" = unknown ]; then
+        message="Euro-Office could not read this Nextcloud's memory limit, so it stays off. Contact Appbox support."
+    else
+        message="This Nextcloud has $gb GB of memory and Euro-Office needs at least 8 GB. Add boost slots to Nextcloud in your Appbox dashboard. Euro-Office turns on within a minute after you add them."
+    fi
+    occ notification:generate "$admin" "Euro-Office is turned off" -l "$message" \
         >/dev/null 2>&1 || log "could not send the admin notification"
 }
 
@@ -267,7 +273,10 @@ apply() {
     fi
     save_state "$want"
     case "$want" in
-        memory) log "off: memory $(memory_gb) GB, Euro-Office needs at least 8 GB" ;;
+        memory)
+            if [ "$(memory_gb)" = unknown ]; then log "off: the memory limit cannot be read"
+            else log "off: $(memory_gb) GB of memory, Euro-Office needs at least 8 GB"; fi
+            ;;
         failed) ;;
         *) log "off" ;;
     esac
