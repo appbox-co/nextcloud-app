@@ -72,7 +72,11 @@ RUN set -eux; \
     echo PURGE | debconf-communicate nextcloud-office-documentserver >/dev/null; \
     # Fonts and the cache tag, which the Docker install mode leaves for later.
     documentserver-generate-allfonts.sh false; \
-    documentserver-flush-cache.sh -r false; \
+    # The cache tag (browser cache-buster) comes from the versions, not the
+    # build time, so every build of this release has the same files.
+    documentserver-flush-cache.sh -h "$(printf 'nextcloud-35.0.0-8 %s' "$DS_VERSION" | md5sum | cut -c1-32)" -r false; \
+    # The example app is not run; its config held a generated JWT secret.
+    echo '{}' > /etc/nextcloud-office/documentserver-example/local.json; \
     # Serve the Document Server on 127.0.0.1:8095 only; Nextcloud keeps port 80.
     sed -i -E 's/^(\s*)listen\s+\[::\].*$//; s/^(\s*)listen\s+[^;]*;/\1listen 127.0.0.1:8095;/' \
         /etc/nextcloud-office/documentserver/nginx/ds.conf; \

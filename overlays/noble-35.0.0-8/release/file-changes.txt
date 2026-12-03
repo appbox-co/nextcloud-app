@@ -18,7 +18,7 @@
 > file 644 root root 0f9431dd3da68aa8b66ee4397379c6ba2b15980144c534e543c69923d1410062 /etc/nextcloud-office/documentserver-example/development-linux.json
 > file 644 root root 9a2482958cf6f888cc20a70da568fc3fd0c5162e90d503828a16d546648eea46 /etc/nextcloud-office/documentserver-example/development-mac.json
 > file 644 root root 37e415f7e27dd7a353fa9c8b0883c332db3b11788c68f39f6bf5217c6dcdcf4c /etc/nextcloud-office/documentserver-example/development-windows.json
-> file 644 root root dd9a4fc68a7795ff186150985505da6daee30e8cc30b97ae8554d859adbd4467 /etc/nextcloud-office/documentserver-example/local.json
+> file 644 root root ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356 /etc/nextcloud-office/documentserver-example/local.json
 > dir 755 root root - /etc/nextcloud-office/documentserver-example/nginx
 > dir 755 root root - /etc/nextcloud-office/documentserver-example/nginx/includes
 > file 644 root root 9205886c3fb341d2db8ea4e87018f5fd717b793b88291dc321985866bfa9c585 /etc/nextcloud-office/documentserver-example/nginx/includes/ds-example.conf
@@ -50,7 +50,7 @@
 > dir 755 root root - /etc/nginx/appbox-eurooffice
 > link 777 root root /etc/nextcloud-office/documentserver/nginx/ds.conf /etc/nginx/conf.d/ds.conf
 > dir 755 root root - /etc/nginx/includes
-> file 644 root root c585f30de7516e7f4c140bc36d6a62f7a2d66a78f348ea36ae9e8e6b67ca98e5 /etc/nginx/includes/ds-cache.conf
+> file 644 root root 7153e2ed37ddb3894c736291591ea8df9d364804960eb0c1c47085bfdd9d69a3 /etc/nginx/includes/ds-cache.conf
 > link 777 root root ../../nextcloud-office/documentserver/nginx/includes/ds-common.conf /etc/nginx/includes/ds-common.conf
 > link 777 root root ../../nextcloud-office/documentserver/nginx/includes/ds-docservice.conf /etc/nginx/includes/ds-docservice.conf
 > link 777 root root ../../nextcloud-office/documentserver/nginx/includes/ds-letsencrypt.conf /etc/nginx/includes/ds-letsencrypt.conf
