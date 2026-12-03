@@ -1,0 +1,214 @@
+#!/usr/bin/env bash
+# Euro-Office scenarios for the Nextcloud 35.0.0-8 gate. Each runs a fresh
+# install in a disposable container with memory set the way Appbox sets it
+# (Memory x 10^9 bytes).
+#
+# Usage: eurooffice-scenarios.sh <image> on|memory|off
+#   on      EURO_OFFICE=1 with 8 GB: the Document Server answers under
+#           /eurooffice/, the connector is enabled and its own check passes
+#           (a conversion that fetches a file from Nextcloud); the same after
+#           a restart; no secret in the log.
+#   memory  EURO_OFFICE=1 with 4 GB: Nextcloud works, the Document Server does
+#           not run, the connector is not enabled and the admin has one
+#           notification, still one after a restart. Then a live boost to
+#           8 GB (docker update, as Appbox does it) turns Euro-Office on
+#           within three minutes, and a live drop back to 4 GB turns it off
+#           again and notifies the admin once more.
+#   off     EURO_OFFICE unset with 4 GB: nothing of Euro-Office runs, the
+#           connector is not installed and /eurooffice/ is not served.
+set -euo pipefail
+
+[ "$#" -eq 2 ] || { echo "usage: $0 <image> on|memory|off" >&2; exit 2; }
+image=$1
+scenario=$2
+case "$scenario" in on|memory|off) ;; *) echo "unknown scenario $scenario" >&2; exit 2 ;; esac
+
+name="nc-eurooffice-gate-$scenario-$$"
+readonly mem_ok=8000000000 mem_low=4000000000
+
+cleanup() {
+    docker rm -f "$name" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+
+fail() {
+    echo "FAIL ($scenario): $*" >&2
+    echo "----- last output of $name" >&2
+    docker logs --tail 80 "$name" 2>&1 | sed 's/^/    /' >&2 || true
+    docker exec "$name" sh -c 'tail -n 20 /var/log/nextcloud-office/documentserver/docservice/out.log' 2>/dev/null | sed 's/^/    docservice: /' >&2 || true
+    exit 1
+}
+
+new_cert() {
+    docker exec "$name" openssl req -x509 -newkey rsa:2048 -nodes \
+        -keyout /ssl/key.pem -out /ssl/cert.pem -subj "/CN=$name" -days 1 >/dev/null 2>&1
+}
+
+start() {
+    local mem=$1
+    shift
+    docker run -d --name "$name" --hostname "$name" \
+        --memory "$mem" --memory-swap "$mem" --tmpfs /ssl \
+        -e "HOSTNAME=$name" -e APP_APEX_CALLBACK=false "$@" \
+        "$image" >/dev/null
+    new_cert
+}
+
+wait_install() {
+    local attempt
+    for attempt in $(seq 1 360); do
+        [ "$(docker inspect --format '{{.State.Running}}' "$name")" = true ] || fail "container exited"
+        docker exec "$name" test -f /etc/app_installer_completed && return 0
+        sleep 5
+    done
+    fail "installer did not finish within 30 minutes"
+}
+
+occ() {
+    docker exec "$name" su -s /bin/sh appbox -c 'cd /home/appbox/public_html && exec php occ --no-interaction "$@"' -- occ "$@"
+}
+
+nextcloud_healthy() {
+    local attempt
+    for attempt in $(seq 1 60); do
+        if docker exec "$name" curl -fsS --max-time 10 http://localhost/status.php 2>/dev/null | grep -q '"installed":true'; then
+            return 0
+        fi
+        sleep 5
+    done
+    fail "Nextcloud is not healthy"
+}
+
+eo_state() {
+    docker exec "$name" cat /home/appbox/config/eurooffice/state 2>/dev/null || echo none
+}
+
+connector_enabled() {
+    occ app:list --enabled --output=json | grep -q '"eurooffice"'
+}
+
+ds_running() {
+    docker exec "$name" pgrep -f '^/var/www/nextcloud-office/documentserver/server/(DocService/docservice|FileConverter/converter)' >/dev/null 2>&1
+}
+
+eurooffice_status() {
+    docker exec "$name" curl -s -o /dev/null -w '%{http_code}' --max-time 10 http://localhost/eurooffice/healthcheck
+}
+
+notifications() {
+    docker exec "$name" bash -c 'MYSQL_PWD=$MYSQL_ROOT_PASSWORD mysql -uroot -N -B --socket=/run/mysqld/mysqld.sock nextcloud \
+        -e "SELECT COUNT(*) FROM nc_notifications WHERE user = \"admin\" AND subject_parameters LIKE \"%Euro-Office is turned off%\""'
+}
+
+# Waits until eurooffice.sh has reached the state (eo-watch runs every minute).
+wait_state() {
+    local want=$1 attempt
+    for attempt in $(seq 1 36); do
+        [ "$(eo_state)" = "$want" ] && return 0
+        sleep 5
+    done
+    fail "Euro-Office state is $(eo_state), expected $want within three minutes"
+}
+
+check_on() {
+    local attempt body
+    [ "$(eo_state)" = on ] || fail "state is $(eo_state), expected on"
+    for attempt in $(seq 1 60); do
+        body=$(docker exec "$name" curl -s --max-time 10 http://localhost/eurooffice/healthcheck || true)
+        [ "$body" = true ] && break
+        sleep 5
+    done
+    [ "$body" = true ] || fail "/eurooffice/healthcheck answered '$body'"
+    connector_enabled || fail "the eurooffice connector is not enabled"
+    occ eurooffice:documentserver --check > /tmp/eurooffice-check.$$ 2>&1 \
+        || { cat /tmp/eurooffice-check.$$ >&2; rm -f /tmp/eurooffice-check.$$; fail "occ eurooffice:documentserver --check failed"; }
+    rm -f /tmp/eurooffice-check.$$
+    docker exec "$name" /bin/bash -ec '
+        ds=/var/www/nextcloud-office/documentserver/server
+        [ "$(ps -o user= -p "$(pgrep -f "^$ds/DocService/docservice" | head -n 1)")" = ds ]
+        [ "$(ps -o user= -p "$(pgrep -f "^$ds/FileConverter/converter" | head -n 1)")" = ds ]
+        [ "$(ps -o user= -p "$(pgrep -f beam.smp | head -n 1)")" = rabbitmq ]
+        # The converter master and two workers, whatever the host CPU count.
+        [ "$(pgrep -fc "^$ds/FileConverter/converter")" -le 3 ]
+        # RabbitMQ (AMQP, epmd, distribution) and the Document Server nginx
+        # listen on loopback only. DocService itself (8000) cannot be bound to
+        # an address and listens on all of the container network.
+        for f in /proc/net/tcp /proc/net/tcp6; do
+            tail -n +2 "$f" | while read -r _ local _ st _; do
+                [ "$st" = 0A ] || continue
+                port=$((16#${local##*:})); addr=${local%:*}
+                case "$port" in 5672|4369|8095|25672) ;; *) continue ;; esac
+                case "$addr" in 0100007F|00000000000000000000000001000000) ;; *) echo "port $port on $addr" >&2; exit 1 ;; esac
+            done
+        done
+        [ "$(stat -c "%U:%G %a" /etc/nextcloud-office/documentserver/local.json)" = "ds:ds 640" ]
+        [ "$(stat -c "%a" /home/appbox/config/eurooffice)" = 700 ]
+        curl -fsS http://localhost/eurooffice/web-apps/apps/api/documents/api.js | grep -q DocsAPI
+    ' || fail "process, listener or permission checks failed"
+    local secret log
+    secret=$(docker exec "$name" cat /home/appbox/config/eurooffice/jwt_secret)
+    log=$(docker logs "$name" 2>&1)
+    if grep -qF -- "$secret" <<< "$log"; then fail "the JWT secret appears in the container log"; fi
+}
+
+check_off() {
+    local want=$1 status
+    [ "$(eo_state)" = "$want" ] || fail "state is $(eo_state), expected $want"
+    ! ds_running || fail "the Document Server runs"
+    ! docker exec "$name" pgrep -f beam.smp >/dev/null 2>&1 || fail "RabbitMQ runs"
+    ! connector_enabled || fail "the eurooffice connector is enabled"
+    status=$(eurooffice_status)
+    [ "$status" = 404 ] || fail "/eurooffice/healthcheck answered HTTP $status, expected 404"
+}
+
+case "$scenario" in
+    on)
+        start "$mem_ok" -e EURO_OFFICE=1
+        wait_install
+        nextcloud_healthy
+        check_on
+        echo "on: Document Server healthy under /eurooffice/, connector check passes"
+        docker restart "$name" >/dev/null
+        new_cert
+        wait_install
+        nextcloud_healthy
+        check_on
+        [ "$(notifications)" = 0 ] || fail "the admin has a memory notification"
+        echo "on: the same after a restart, no notification"
+        ;;
+    memory)
+        start "$mem_low" -e EURO_OFFICE=1
+        wait_install
+        nextcloud_healthy
+        check_off memory
+        [ "$(notifications)" = 1 ] || fail "expected one memory notification, found $(notifications)"
+        docker restart "$name" >/dev/null
+        new_cert
+        wait_install
+        nextcloud_healthy
+        check_off memory
+        [ "$(notifications)" = 1 ] || fail "a restart repeated the notification ($(notifications))"
+        echo "memory: Nextcloud works, Euro-Office off, one notification, not repeated on restart"
+        docker update --memory "$mem_ok" --memory-swap "$mem_ok" "$name" >/dev/null
+        wait_state on
+        check_on
+        echo "memory: a live boost to 8 GB turned Euro-Office on"
+        docker update --memory "$mem_low" --memory-swap "$mem_low" "$name" >/dev/null
+        wait_state memory
+        sleep 5
+        check_off memory
+        nextcloud_healthy
+        [ "$(notifications)" = 2 ] || fail "expected a second notification after the drop, found $(notifications)"
+        echo "memory: a live drop to 4 GB turned it off again and notified the admin"
+        ;;
+    off)
+        start "$mem_low"
+        wait_install
+        nextcloud_healthy
+        [ "$(eo_state)" = off ] || fail "state is $(eo_state), expected off"
+        check_off off
+        ! docker exec "$name" test -e /home/appbox/public_html/apps/eurooffice || fail "the connector was installed"
+        [ "$(notifications)" = 0 ] || fail "the admin has a memory notification"
+        echo "off: nothing of Euro-Office runs or is installed"
+        ;;
+esac

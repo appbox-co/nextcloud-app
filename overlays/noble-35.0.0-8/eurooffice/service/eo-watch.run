@@ -1,0 +1,9 @@
+#!/bin/sh
+# runit service: Euro-Office's memory check. A boost changes the container's
+# memory limit without a restart, so this runs eurooffice.sh watch every
+# minute. Down unless the app was installed with EURO_OFFICE=1.
+. /etc/container_environment.sh
+while :; do
+    sleep 60
+    /app-sources/eurooffice.sh watch
+done

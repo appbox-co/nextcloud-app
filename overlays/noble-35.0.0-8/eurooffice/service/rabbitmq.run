@@ -1,0 +1,12 @@
+#!/bin/sh
+# runit service: RabbitMQ, the Document Server's queue (Euro-Office). Down
+# unless eurooffice.sh turns Euro-Office on. AMQP, epmd and the Erlang
+# distribution port listen on 127.0.0.1 only, and the node name is fixed so
+# its data directory does not depend on the container's hostname.
+export HOME=/var/lib/rabbitmq
+export RABBITMQ_NODENAME=rabbit@localhost
+export RABBITMQ_NODE_IP_ADDRESS=127.0.0.1
+export ERL_EPMD_ADDRESS=127.0.0.1
+export RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS="-kernel inet_dist_use_interface {127,0,0,1}"
+install -d -o rabbitmq -g rabbitmq /run/rabbitmq /var/log/rabbitmq
+exec chpst -u rabbitmq:rabbitmq /usr/lib/rabbitmq/bin/rabbitmq-server 2>&1

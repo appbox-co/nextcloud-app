@@ -1,0 +1,8 @@
+ii |distro-info-data|0.60ubuntu0.5
+ii |libx11-6:amd64|2:1.8.7-1build1
+ii |libx11-data|2:1.8.7-1build1
+ii |libx11-dev:amd64|2:1.8.7-1build1
+ii |vim-common|2:9.1.0016-1ubuntu7.9
+ii |vim-runtime|2:9.1.0016-1ubuntu7.9
+ii |vim-tiny|2:9.1.0016-1ubuntu7.9
+ii |vim|2:9.1.0016-1ubuntu7.9

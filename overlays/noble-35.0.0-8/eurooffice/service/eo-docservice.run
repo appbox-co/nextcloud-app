@@ -1,0 +1,14 @@
+#!/bin/bash
+# runit service: the Document Server's DocService (Euro-Office), as in the
+# package's ds-docservice.service. Down unless eurooffice.sh turns Euro-Office
+# on. It waits for RabbitMQ and MySQL so it does not restart in a loop while
+# they start.
+export NODE_ENV=production-linux NODE_CONFIG_DIR=/etc/nextcloud-office/documentserver
+export NODE_DISABLE_COLORS=1 PKG_NATIVE_CACHE_PATH=/tmp/.cache APPLICATION_NAME="Nextcloud Office"
+for _ in $(seq 1 60); do
+    (exec 3<>/dev/tcp/127.0.0.1/5672) 2>/dev/null && (exec 3<>/dev/tcp/127.0.0.1/3306) 2>/dev/null && break
+    sleep 1
+done
+cd /var/www/nextcloud-office/documentserver/server/DocService || exit 1
+exec chpst -u ds:ds /var/www/nextcloud-office/documentserver/server/DocService/docservice \
+    >> /var/log/nextcloud-office/documentserver/docservice/out.log 2>&1

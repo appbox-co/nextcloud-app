@@ -1,0 +1,14 @@
+#!/bin/bash
+# runit service: the Document Server's converter (Euro-Office), as in the
+# package's ds-converter.service. Down unless eurooffice.sh turns Euro-Office
+# on. It waits for RabbitMQ so it does not restart in a loop while it starts.
+export NODE_ENV=production-linux NODE_CONFIG_DIR=/etc/nextcloud-office/documentserver
+export NODE_DISABLE_COLORS=1 APPLICATION_NAME="Nextcloud Office"
+export LD_LIBRARY_PATH=/var/www/nextcloud-office/documentserver/server/FileConverter/bin
+for _ in $(seq 1 60); do
+    (exec 3<>/dev/tcp/127.0.0.1/5672) 2>/dev/null && break
+    sleep 1
+done
+cd /var/www/nextcloud-office/documentserver/server/FileConverter || exit 1
+exec chpst -u ds:ds /var/www/nextcloud-office/documentserver/server/FileConverter/converter \
+    >> /var/log/nextcloud-office/documentserver/converter/out.log 2>&1
