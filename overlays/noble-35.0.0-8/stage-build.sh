@@ -9,9 +9,13 @@
 #            Build repo.cylo.net/nextcloud:35.0.0-8, run the gate, and push only
 #            if the gate passes.
 #        ./stage-build.sh rc
-#            Build repo.cylo.net/nextcloud:35.0.0-8-rc1 for the staging test,
-#            run the gate, and push only if the gate passes. Never enters the
-#            production catalogue.
+#            Build repo.cylo.net/nextcloud:35.0.0-8-rc2 for the staging test,
+#            run the gate, and push only if the gate passes.
+#        ./stage-build.sh promote <sha256:digest>
+#            After the staging test: tag the candidate's gated digest as
+#            repo.cylo.net/nextcloud:35.0.0-8 without rebuilding
+#            (release/promote.sh). The catalogue pins that digest; the -rcN
+#            tag itself is never in the catalogue.
 #        ./stage-build.sh trial
 #            Build local/nextcloud-trial:35.0.0-8 and run the gate in trial mode.
 #            Never pushes.
@@ -28,7 +32,7 @@ repo_slug=nextcloud-app
 branch=nextcloud-35.0.0-8
 image_tag=35.0.0-8
 release_ref=repo.cylo.net/nextcloud:35.0.0-8
-rc_ref=repo.cylo.net/nextcloud:35.0.0-8-rc1
+rc_ref=repo.cylo.net/nextcloud:35.0.0-8-rc2
 trial_ref=local/nextcloud-trial:35.0.0-8
 context_path=overlays/noble-35.0.0-8
 gate=release-gate.sh
@@ -52,10 +56,16 @@ case "$mode" in
     release|rc)
         [ "$#" -eq 1 ] || fail "usage: $0 $mode"
         ;;
+    promote)
+        [ "$#" -eq 2 ] || fail "usage: $0 promote <sha256:digest>"
+        promote_digest=$2
+        case "$promote_digest" in sha256:[0-9a-f]*) ;; *) fail "invalid digest: $promote_digest" ;; esac
+        [ "${#promote_digest}" -eq 71 ] || fail "invalid digest: $promote_digest"
+        ;;
     trial)
         [ "$#" -eq 1 ] || fail "usage: $0 trial"
         ;;
-    *) fail "usage: $0 release | $0 rc | $0 trial" ;;
+    *) fail "usage: $0 release | $0 rc | $0 promote <sha256:digest> | $0 trial" ;;
 esac
 case "$image_tag" in ''|*[!A-Za-z0-9._-]*) fail "bad tag" ;; esac
 
@@ -113,7 +123,10 @@ ssh "${ssh_opts[@]}" "$builder" "cd '$remote_dir' && \
     printf '%s  context.tgz\n' '$archive_sha' | sha256sum -c - && \
     mkdir context && tar xzf context.tgz -C context && test -x 'context/$gate'"
 
-if [ "$mode" = trial ]; then
+if [ "$mode" = promote ]; then
+    build_ref=$release_ref
+    remote_job="cd context && ./release/promote.sh '$rc_ref' '$release_ref' '$promote_digest'"
+elif [ "$mode" = trial ]; then
     build_ref=$trial_ref
     remote_job="cd context && docker build --builder default --progress=plain --platform linux/amd64 --no-cache -t '$build_ref' . && './$gate' '$build_ref'"
 else
@@ -155,7 +168,9 @@ echo "===== builder log ($remote_dir/build.log)"
 ssh "${ssh_opts[@]}" "$builder" "cat '$remote_dir/build.log'"
 echo "===== end of builder log"
 [ "$exit_line" -eq 0 ] || fail "builder job exited with status $exit_line"
-if [ "$mode" = trial ]; then
+if [ "$mode" = promote ]; then
+    echo "Tagged $rc_ref's $promote_digest as $release_ref from $commit"
+elif [ "$mode" = trial ]; then
     echo "Trial finished: $trial_ref (not pushed) from $commit"
 else
     echo "Pushed $build_ref from $commit; record the digest above"

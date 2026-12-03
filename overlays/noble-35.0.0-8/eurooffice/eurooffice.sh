@@ -43,17 +43,18 @@ occ() {
     su -s /bin/sh appbox -c 'cd /home/appbox/public_html && exec php occ --no-interaction "$@"' -- occ "$@"
 }
 
-# Prints the container's memory limit in bytes, or "unlimited".
+# Prints the container's memory limit in bytes, "unlimited", or "unknown"
+# when no limit can be read (then Euro-Office stays off).
 memory_limit() {
-    local value=max
+    local value=
     if [ -r /sys/fs/cgroup/memory.max ]; then
         value=$(cat /sys/fs/cgroup/memory.max)
     elif [ -r /sys/fs/cgroup/memory/memory.limit_in_bytes ]; then
         value=$(cat /sys/fs/cgroup/memory/memory.limit_in_bytes)
     fi
     case "$value" in
-        ''|max) echo unlimited ;;
-        *[!0-9]*) echo unlimited ;;
+        max) echo unlimited ;;
+        ''|*[!0-9]*) echo unknown ;;
         *)
             # cgroup v1 reports "no limit" as a number close to 2^63.
             if [ "${#value}" -ge 19 ]; then echo unlimited; else echo "$value"; fi
@@ -66,11 +67,11 @@ desired_state() {
     [ "${EURO_OFFICE:-0}" = 1 ] || { echo off; return; }
     local limit
     limit=$(memory_limit)
-    if [ "$limit" = unlimited ] || [ "$limit" -ge "$min_bytes" ]; then
-        echo on
-    else
-        echo memory
-    fi
+    case "$limit" in
+        unlimited) echo on ;;
+        unknown) echo memory ;;
+        *) if [ "$limit" -ge "$min_bytes" ]; then echo on; else echo memory; fi ;;
+    esac
 }
 
 current_state() {
@@ -93,7 +94,7 @@ secret() {
 memory_gb() {
     local limit
     limit=$(memory_limit)
-    [ "$limit" = unlimited ] && { echo unlimited; return; }
+    case "$limit" in unlimited|unknown) echo "$limit"; return ;; esac
     awk -v b="$limit" 'BEGIN { printf "%.1f", b / 1000000000 }'
 }
 
@@ -146,6 +147,14 @@ configure_document_server() {
         $c["services"]["CoAuthoring"]["token"]["enable"]["request"]["outbox"] = true;
         $c["services"]["CoAuthoring"]["token"]["inbox"]["header"] = "AuthorizationJwt";
         $c["services"]["CoAuthoring"]["token"]["outbox"]["header"] = "AuthorizationJwt";
+        // Only the Document Server nginx and Nextcloud, both on 127.0.0.1,
+        // may call DocService: it listens on every address of the container.
+        $c["services"]["CoAuthoring"]["ipfilter"] = [
+            "rules" => [["address" => "127.0.0.1", "allowed" => true], ["address" => "::1", "allowed" => true],
+                        ["address" => "*", "allowed" => false]],
+            "useforrequest" => true,
+            "errorcode" => 403,
+        ];
         // Nextcloud is reached inside the container, on a private address.
         $c["services"]["CoAuthoring"]["request-filtering-agent"]["allowPrivateIPAddress"] = true;
         $c["services"]["CoAuthoring"]["request-filtering-agent"]["allowMetaIPAddress"] = true;
@@ -186,7 +195,7 @@ enable_connector() {
     occ config:app:set eurooffice DocumentServerInternalUrl --value="http://127.0.0.1:$ds_port/" >/dev/null || return 1
     occ config:app:set eurooffice StorageUrl --value="http://$HOSTNAME/" >/dev/null || return 1
     occ config:app:set eurooffice jwt_header --value=AuthorizationJwt >/dev/null || return 1
-    EO_JWT=$jwt su -s /bin/sh appbox -c 'cd /home/appbox/public_html && exec php occ --no-interaction config:app:set eurooffice jwt_secret --sensitive --value="$EO_JWT"' >/dev/null || return 1
+    occ config:app:set eurooffice jwt_secret --sensitive --value="$jwt" >/dev/null || return 1
 }
 
 disable_connector() {
@@ -198,10 +207,11 @@ disable_connector() {
 # Tells Nextcloud's admin why Euro-Office is off. Only on the change into
 # that state, so a restart does not repeat it.
 notify_memory() {
-    local admin=${ADMIN_USER:-admin} gb
+    local admin=${ADMIN_USER:-admin} gb has
     gb=$(memory_gb)
+    if [ "$gb" = unknown ]; then has="Appbox could not read this Nextcloud's memory limit"; else has="This Nextcloud has $gb GB of memory"; fi
     occ notification:generate "$admin" "Euro-Office is turned off" \
-        -l "This Nextcloud has $gb GB of memory and Euro-Office needs at least 8 GB. Add boost slots to Nextcloud in your Appbox dashboard. Euro-Office turns on within a minute after you add them." \
+        -l "$has and Euro-Office needs at least 8 GB. Add boost slots to Nextcloud in your Appbox dashboard. Euro-Office turns on within a minute after you add them." \
         >/dev/null 2>&1 || log "could not send the admin notification"
 }
 
@@ -247,7 +257,9 @@ apply() {
     "$services" down
     disable_nginx
     [ "$mode" = watch ] && sv hup nginx >/dev/null 2>&1
-    if [ "$was" = on ]; then
+    # A failed setup can leave the connector enabled; when EURO_OFFICE is
+    # unset, only a connector this script enabled is touched.
+    if [ "$was" = on ] || [ "${EURO_OFFICE:-0}" = 1 ]; then
         disable_connector
     fi
     if [ "$want" = memory ] && [ "$was" != memory ]; then
@@ -255,7 +267,7 @@ apply() {
     fi
     save_state "$want"
     case "$want" in
-        memory) log "off: $(memory_gb) GB of memory, Euro-Office needs at least 8 GB" ;;
+        memory) log "off: memory $(memory_gb) GB, Euro-Office needs at least 8 GB" ;;
         failed) ;;
         *) log "off" ;;
     esac

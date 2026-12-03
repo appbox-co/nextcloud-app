@@ -5,9 +5,11 @@
 #
 # Usage: eurooffice-scenarios.sh <image> on|memory|off
 #   on      EURO_OFFICE=1 with 8 GB: the Document Server answers under
-#           /eurooffice/, the connector is enabled and its own check passes
-#           (a conversion that fetches a file from Nextcloud); the same after
-#           a restart; no secret in the log.
+#           /eurooffice/ (WebSocket included), the connector is enabled and
+#           its own check passes (a conversion that fetches a file from
+#           Nextcloud); /internal and /info are refused from outside and
+#           DocService answers 127.0.0.1 only; the same after a restart; no
+#           secret in the log.
 #   memory  EURO_OFFICE=1 with 4 GB: Nextcloud works, the Document Server does
 #           not run, the connector is not enabled and the admin has one
 #           notification, still one after a restart. Then a live boost to
@@ -142,6 +144,24 @@ check_on() {
             done
         done
         [ "$(stat -c "%U:%G %a" /etc/nextcloud-office/documentserver/local.json)" = "ds:ds 640" ]
+        # The Document Server serves /internal and /info to 127.0.0.1 only,
+        # and everything proxied through /eurooffice/ comes from 127.0.0.1.
+        code() { curl -s -o /dev/null -w "%{http_code}" --max-time 10 "$@"; }
+        ver=$(curl -fsS http://localhost/eurooffice/web-apps/apps/api/documents/api.js \
+            | grep -oE "[0-9]+\.[0-9]+\.[0-9]+-[0-9a-f]{32}" | head -n 1)
+        [ -n "$ver" ]
+        for path in info/info.json INFO/info.json internal/cluster/inactive "$ver/info/info.json" "$ver/internal/cluster/inactive"; do
+            [ "$(code "http://localhost/eurooffice/$path")" = 404 ] || { echo "/eurooffice/$path is served" >&2; exit 1; }
+        done
+        [ "$(code -X PUT http://localhost/eurooffice/internal/cluster/inactive)" = 404 ]
+        [ "$(code http://127.0.0.1:8095/info/info.json)" = 200 ]
+        # DocService listens on every address but answers 127.0.0.1 only;
+        # a browser behind a proxy that sends X-Forwarded-For still gets in.
+        [ "$(code "http://$(hostname -i | cut -d" " -f1):8000/healthcheck")" = 403 ]
+        [ "$(code -H "X-Forwarded-For: 203.0.113.9" http://localhost/eurooffice/healthcheck)" = 200 ]
+        [ "$(code --http1.1 -H "Connection: Upgrade" -H "Upgrade: websocket" -H "Sec-WebSocket-Version: 13" \
+            -H "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" -H "X-Forwarded-For: 203.0.113.9" \
+            "http://localhost/eurooffice/$ver/doc/gate/c/?EIO=4&transport=websocket")" = 101 ]
         [ "$(stat -c "%a" /home/appbox/config/eurooffice)" = 700 ]
         curl -fsS http://localhost/eurooffice/web-apps/apps/api/documents/api.js | grep -q DocsAPI
     ' || fail "process, listener or permission checks failed"

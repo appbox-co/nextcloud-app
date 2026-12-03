@@ -5,13 +5,14 @@
 # memory. Adapted from the 35.0.0-7 gate.
 #
 # Usage: ./release-gate.sh repo.cylo.net/nextcloud:35.0.0-8       (release)
-#        ./release-gate.sh repo.cylo.net/nextcloud:35.0.0-8-rc1   (release candidate)
+#        ./release-gate.sh repo.cylo.net/nextcloud:35.0.0-8-rc2   (release candidate)
 #        ./release-gate.sh local/nextcloud-trial:35.0.0-8         (trial)
 #
 # Every mode runs every test and requires the tag it would push to be absent
 # from the registry (the trial checks the release tag). Trial images are
-# never pushed. The release candidate is pushed for the staging test only and
-# never enters the production catalogue.
+# never pushed. The release candidate is pushed for the staging test; once it
+# passes, stage-build.sh promote tags the same digest as 35.0.0-8, which is
+# what the catalogue pins.
 #
 # Against the 35.0.0-7 base it checks:
 #   - the 35.0.0-7 layers plus this Dockerfile's, and identical runtime
@@ -36,7 +37,7 @@
 set -euo pipefail
 
 release_ref=repo.cylo.net/nextcloud:35.0.0-8
-rc_ref=repo.cylo.net/nextcloud:35.0.0-8-rc1
+rc_ref=repo.cylo.net/nextcloud:35.0.0-8-rc2
 trial_ref=local/nextcloud-trial:35.0.0-8
 # 35.0.0-7, the image this overlay is built on and the current default.
 base_ref=repo.cylo.net/nextcloud@sha256:d778b44909170eed5d9f0fd8fb31f40cb727cb5139a3f135c0510694c962dc38
@@ -50,7 +51,7 @@ eurooffice_app_sha256=12a0cb41694bdf9e29a99d569069d15cc711bf54290ef8ae24d4b668ce
 # 31.0.4-2, with Ubuntu's MySQL 8.0.
 mysql80_ref=repo.cylo.net/nextcloud@sha256:2fbf3f58f6df25fed7f7842e149a7526fea7f1ebe1b388246967f4f09f38a52b
 installer=/etc/my_init.d/30_installer.sh
-compared_paths="/etc/my_init.d /app-sources /etc/nginx /etc/service/ /etc/runit /etc/container_environment /etc/cron.d /etc/ssh/sshd_config /scripts /sources /sbin/my_init /etc/apt /usr/share/keyrings /etc/nextcloud-redis.conf /etc/redis /etc/php /usr/bin/php8.4 /usr/sbin/php-fpm8.4 /etc/nextcloud-office"
+compared_paths="/etc/my_init.d /app-sources /etc/nginx /etc/service/ /etc/runit /etc/container_environment /etc/cron.d /etc/cron.hourly /etc/cron.daily /etc/cron.weekly /etc/cron.monthly /etc/ssh/sshd_config /scripts /sources /sbin/my_init /etc/apt /usr/share/keyrings /etc/nextcloud-redis.conf /etc/redis /etc/php /usr/bin/php8.4 /usr/sbin/php-fpm8.4 /etc/nextcloud-office"
 gate_dir=$(cd "$(dirname "$0")" && pwd)
 
 usage() {
@@ -137,7 +138,7 @@ grep -qx "ii |nextcloud-office-documentserver|$ds_version" "$work/image-packages
     || fail "nextcloud-office-documentserver is not $ds_version"
 in_image "$image_ref" -c "echo '$eurooffice_app_sha256  /app-sources/eurooffice-app.tar.gz' | sha256sum -c -" >/dev/null \
     || fail "the connector tarball is not the pinned release"
-echo "35.0.0-7 packages unchanged; $(wc -l < "$work/packages-added") added as recorded; Document Server $ds_version"
+echo "no 35.0.0-7 package removed, $(wc -l < "$work/packages-changed") upgraded and $(wc -l < "$work/packages-added") added as recorded; Document Server $ds_version"
 
 echo "== Files against 35.0.0-7"
 # shellcheck disable=SC2086
