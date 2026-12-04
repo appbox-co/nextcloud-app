@@ -6,7 +6,7 @@
 # mode only) push.
 #
 # Usage: ./stage-build.sh rc
-#            Build repo.cylo.net/nextcloud:35.0.0-9-rc1 for the staging test,
+#            Build repo.cylo.net/nextcloud:35.0.0-9-rc2 for the staging test,
 #            run the gate, and push only if the gate passes.
 #        ./stage-build.sh promote <sha256:digest>
 #            After the staging test: tag the candidate's gated digest as
@@ -35,7 +35,7 @@ repo_slug=nextcloud-app
 branch=nextcloud-35.0.0-9
 image_tag=35.0.0-9
 release_ref=repo.cylo.net/nextcloud:35.0.0-9
-rc_ref=repo.cylo.net/nextcloud:35.0.0-9-rc1
+rc_ref=repo.cylo.net/nextcloud:35.0.0-9-rc2
 trial_ref=local/nextcloud-trial:35.0.0-9
 # 35.0.0-8, for the reproduce mode.
 base_ref=repo.cylo.net/nextcloud@sha256:b387f9fe6f0ade48c6533a33d6dd0a4e2f67349d09748ed7a519b3e66cd8442b

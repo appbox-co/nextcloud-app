@@ -134,35 +134,38 @@ editor_available() {
     connector_enabled && [ -z "$(occ config:app:get eurooffice settings_error 2>/dev/null || true)" ]
 }
 
-# Runs the connector's background check as cron would: only when its
-# interval has passed. It is registered once the connector is first enabled.
-editors_check_found=no
-run_editors_check() {
-    local id
-    id=$(occ background-job:list --class 'OCA\Eurooffice\Cron\EditorsCheck' --output=json 2>/dev/null \
-        | jq -r '.[0].id // empty' 2>/dev/null || true)
-    [ -n "$id" ] || return 0
-    editors_check_found=yes
-    occ background-job:execute "$id" >/dev/null 2>&1 || true
+# The id of the connector's background check (EditorsCheck), registered
+# once the connector is first enabled; empty before that.
+editors_check_id() {
+    occ background-job:list --class 'OCA\Eurooffice\Cron\EditorsCheck' --output=json 2>/dev/null \
+        | jq -r '.[0].id // empty' 2>/dev/null || true
 }
 
-# Waits up to 5 minutes for the editor, running the background check every
-# 10 seconds meanwhile. Once it is available, the check runs again and must
-# not take it away.
+# Waits up to 5 minutes for the editor. Meanwhile it runs the background check
+# every 10 seconds as cron would, only when its 5-minute interval has passed;
+# 35.0.0-8 failed here because that check ran while the Document Server was
+# starting. Once the editor is available, one forced run of the check, now
+# against the running Document Server, must leave it available.
 wait_editor() {
-    local start=$SECONDS
+    local start=$SECONDS id found=no
     while [ $((SECONDS - start)) -lt 300 ]; do
-        run_editors_check
+        id=$(editors_check_id)
+        if [ -n "$id" ]; then
+            found=yes
+            occ background-job:execute "$id" >/dev/null 2>&1 || true
+        fi
         if editor_available; then
-            run_editors_check
-            [ "$editors_check_found" = yes ] || fail "the connector's background check is not registered"
+            id=$(editors_check_id)
+            [ -n "$id" ] || fail "the connector's background check is not registered"
+            occ background-job:execute --force-execute "$id" >/dev/null 2>&1 \
+                || fail "the connector's background check did not run"
             editor_available || fail "the connector's background check took the editor away again"
             echo "$scenario: editor available after $((SECONDS - start)) s"
             return 0
         fi
         sleep 10
     done
-    fail "the editor is not available within 5 minutes (connector enabled: $(connector_enabled && echo yes || echo no), settings_error: '$(occ config:app:get eurooffice settings_error 2>/dev/null || true)')"
+    fail "the editor is not available within 5 minutes (background check registered: $found, connector enabled: $(connector_enabled && echo yes || echo no), settings_error: '$(occ config:app:get eurooffice settings_error 2>/dev/null || true)')"
 }
 
 ds_running() {

@@ -33,7 +33,7 @@ readonly ds_port=8095
 readonly ds_services="rabbitmq eo-docservice eo-converter"
 readonly db_name=eurooffice
 readonly db_user=eurooffice
-# Present while the connector is enabled and its check has run since the
+# Present once the connector is enabled and its check has passed since the
 # Document Server last started.
 readonly connected=$state_dir/connected
 
@@ -225,35 +225,21 @@ ds_healthy() {
 # connector's own check so the result it saves is a pass. Enabled any earlier,
 # the connector's background check (every 5 minutes) can run while the
 # Document Server is still starting: it saves the error, and Nextcloud hides
-# the editor until a later check passes. Waits up to three minutes; eo-watch
-# calls it again a minute later if the Document Server is not ready by then.
+# the editor until a later check passes. One attempt per call: eo-watch calls
+# it every minute until the check passes, and checks the memory limit first.
 connect() {
-    local _
-    for _ in $(seq 1 36); do
-        ds_healthy && break
-        sleep 5
-    done
-    if ! ds_healthy; then
-        log "the Document Server is not answering yet"
-        return 1
-    fi
+    ds_healthy || return 1
     if ! enable_connector; then
         log "could not enable the Nextcloud Office connector; trying again in a minute"
         return 1
     fi
     # The check converts a file, which can fail while the converter starts.
-    for _ in $(seq 1 12); do
-        if occ eurooffice:documentserver --check >/dev/null 2>&1; then
-            touch "$connected"
-            log "editor available"
-            return 0
-        fi
-        sleep 10
-    done
-    # The connector's background check takes over from here.
+    if ! occ eurooffice:documentserver --check >/dev/null 2>&1; then
+        log "the Nextcloud Office connector's check failed; trying again in a minute"
+        return 1
+    fi
     touch "$connected"
-    log "the Nextcloud Office connector's check fails; it tries again every 5 minutes"
-    return 1
+    log "editor available"
 }
 
 disable_connector() {

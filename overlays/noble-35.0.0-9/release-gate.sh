@@ -4,7 +4,7 @@
 # connector is enabled only once the Document Server answers.
 #
 # Usage: ./release-gate.sh repo.cylo.net/nextcloud:35.0.0-9       (release)
-#        ./release-gate.sh repo.cylo.net/nextcloud:35.0.0-9-rc1   (release candidate)
+#        ./release-gate.sh repo.cylo.net/nextcloud:35.0.0-9-rc2   (release candidate)
 #        ./release-gate.sh local/nextcloud-trial:35.0.0-9         (trial)
 #
 # Every mode runs every test and requires the tag it would push to be absent
@@ -30,7 +30,7 @@
 set -euo pipefail
 
 release_ref=repo.cylo.net/nextcloud:35.0.0-9
-rc_ref=repo.cylo.net/nextcloud:35.0.0-9-rc1
+rc_ref=repo.cylo.net/nextcloud:35.0.0-9-rc2
 trial_ref=local/nextcloud-trial:35.0.0-9
 # 35.0.0-8, the image this overlay is built on and the current default.
 base_ref=repo.cylo.net/nextcloud@sha256:b387f9fe6f0ade48c6533a33d6dd0a4e2f67349d09748ed7a519b3e66cd8442b
