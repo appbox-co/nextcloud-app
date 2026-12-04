@@ -5,9 +5,9 @@ app:
 
 image:
   name: repo.cylo.net/nextcloud
-  version: 35.0.0-7
-  tag: 35.0.0-7
-  digest: repo.cylo.net/nextcloud@sha256:d778b44909170eed5d9f0fd8fb31f40cb727cb5139a3f135c0510694c962dc38
+  version: 35.0.0-8
+  tag: 35.0.0-8
+  digest: repo.cylo.net/nextcloud@sha256:b387f9fe6f0ade48c6533a33d6dd0a4e2f67349d09748ed7a519b3e66cd8442b
 
 container:
   memory: 4
