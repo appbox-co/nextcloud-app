@@ -90,11 +90,17 @@ make_volumes() {
     done
 }
 
+# Waits for the installer, then for runit to run the services. After a
+# restart /etc/app_installer_completed is still there from the last start, so
+# only runit shows that this start's installer (and eurooffice.sh boot) ran.
 wait_install() {
-    local attempt
-    for attempt in $(seq 1 360); do
+    local _
+    for _ in $(seq 1 360); do
         [ "$(docker inspect --format '{{.State.Running}}' "$name")" = true ] || fail "container exited"
-        docker exec "$name" test -f /etc/app_installer_completed && return 0
+        if docker exec "$name" test -f /etc/app_installer_completed \
+            && docker exec "$name" sv status nginx 2>/dev/null | grep -q '^run:'; then
+            return 0
+        fi
         sleep 5
     done
     fail "installer did not finish within 30 minutes"
@@ -183,9 +189,13 @@ wait_state() {
 }
 
 check_on() {
-    local body
+    local _ body
     [ "$(eo_state)" = on ] || fail "state is $(eo_state), expected on"
-    body=$(docker exec "$name" curl -s --max-time 10 http://localhost/eurooffice/healthcheck || true)
+    for _ in $(seq 1 60); do
+        body=$(docker exec "$name" curl -s --max-time 10 http://localhost/eurooffice/healthcheck || true)
+        [ "$body" = true ] && break
+        sleep 5
+    done
     [ "$body" = true ] || fail "/eurooffice/healthcheck answered '$body'"
     occ eurooffice:documentserver --check > /tmp/eurooffice-check.$$ 2>&1 \
         || { cat /tmp/eurooffice-check.$$ >&2; rm -f /tmp/eurooffice-check.$$; fail "occ eurooffice:documentserver --check failed"; }
